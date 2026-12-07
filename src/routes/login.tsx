@@ -1,13 +1,18 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { FormEvent, useState } from 'react'
 import { authClient, signIn, signUp, useSession } from '~/lib/auth-client'
+import { sanitizeRedirectTarget } from '~/lib/redirect'
 
 export const Route = createFileRoute('/login')({
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } =>
+    typeof search.redirect === 'string' ? { redirect: search.redirect } : {},
   component: LoginPage,
 })
 
 function LoginPage() {
   const navigate = useNavigate()
+  const { redirect } = Route.useSearch()
+  const goToTarget = () => navigate({ href: sanitizeRedirectTarget(redirect) })
   const { data: session, refetch } = useSession()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -27,7 +32,7 @@ function LoginPage() {
       if (result.error) throw new Error(result.error.message)
       await refetch()
       setMessage('Signed in successfully')
-      void navigate({ to: '/protected' })
+      void goToTarget()
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Sign in failed')
     } finally {
@@ -64,7 +69,7 @@ function LoginPage() {
       return
     }
     await refetch()
-    void navigate({ to: '/protected' })
+    void goToTarget()
   }
 
   const handleAddPasskey = async () => {
@@ -74,7 +79,7 @@ function LoginPage() {
     setIsLoading(false)
     setMessage(
       result?.error
-        ? result.error.message ?? 'Could not add passkey'
+        ? (result.error.message ?? 'Could not add passkey')
         : 'Passkey added. You can use it the next time you sign in.',
     )
   }
@@ -112,11 +117,7 @@ function LoginPage() {
           />
         </label>
         <div className="flex gap-2">
-          <button
-            className="border rounded px-3 py-1"
-            type="submit"
-            disabled={isLoading}
-          >
+          <button className="border rounded px-3 py-1" type="submit" disabled={isLoading}>
             Sign In
           </button>
           <button

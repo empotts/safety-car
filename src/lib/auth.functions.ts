@@ -1,83 +1,54 @@
 import { createServerFn } from '@tanstack/react-start'
-import { getRequestHeaders } from '@tanstack/react-start/server'
 import { asc, eq } from 'drizzle-orm'
-import { auth } from '~/lib/auth'
 import { db } from '~/db'
 import { session as sessionTable, user } from '~/db/schema'
-import { env } from '~/env'
+import { isOwnerEmail, loadAccessSession, requireOwner } from '~/lib/auth.middleware'
 
-async function loadAccessSession() {
-  const headers = getRequestHeaders()
-  const session = await auth.api.getSession({ headers })
-
-  if (!session) return null
-
-  const record = await db.query.user.findFirst({
-    where: eq(user.id, session.user.id),
-  })
-
-  if (!record) return null
-
-  const isOwner = record.email.toLowerCase() === env.ADMIN_OWNER_EMAIL.toLowerCase()
-
-  return {
-    ...session,
-    access: {
-      status: isOwner ? ('active' as const) : record.accessStatus,
-      isOwner,
-    },
-  }
-}
-
-export const getSession = createServerFn({ method: 'GET' }).handler(
-  loadAccessSession,
+export const getSession = createServerFn({ method: 'GET' }).handler(() =>
+  loadAccessSession(),
 )
 
-export const getApprovedSession = createServerFn({ method: 'GET' }).handler(
-  async () => {
-    const session = await loadAccessSession()
-    if (!session || session.access.status !== 'active') return null
-    return session
-  },
-)
-
-export const listUsers = createServerFn({ method: 'GET' }).handler(async () => {
-  const current = await loadAccessSession()
-  if (!current?.access.isOwner) throw new Error('Forbidden')
-
-  const users = await db
-    .select({
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      accessStatus: user.accessStatus,
-      approvedAt: user.approvedAt,
-      createdAt: user.createdAt,
-    })
-    .from(user)
-    .orderBy(asc(user.createdAt))
-
-  return users.map((item) => ({
-    ...item,
-    isOwner: item.email.toLowerCase() === env.ADMIN_OWNER_EMAIL.toLowerCase(),
-  }))
+export const getApprovedSession = createServerFn({ method: 'GET' }).handler(async () => {
+  const session = await loadAccessSession()
+  if (!session || session.access.status !== 'active') return null
+  return session
 })
 
-export const setUserAccess = createServerFn({ method: 'POST' })
-  .validator(
-    (input: { userId: string; status: 'active' | 'revoked' }) => input,
-  )
-  .handler(async ({ data }) => {
-    const current = await loadAccessSession()
-    if (!current?.access.isOwner) throw new Error('Forbidden')
+export const listUsers = createServerFn({ method: 'GET' })
+  .middleware([requireOwner])
+  .handler(async () => {
+    const users = await db
+      .select({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        accessStatus: user.accessStatus,
+        approvedAt: user.approvedAt,
+        createdAt: user.createdAt,
+      })
+      .from(user)
+      .orderBy(asc(user.createdAt))
 
+    return users.map((item) => ({ ...item, isOwner: isOwnerEmail(item.email) }))
+  })
+
+export const setUserAccess = createServerFn({ method: 'POST' })
+  .middleware([requireOwner])
+  .validator((input: { userId: string; status: 'active' | 'revoked' }) => {
+    if (typeof input?.userId !== 'string' || !input.userId) {
+      throw new Error('userId is required')
+    }
+    if (input.status !== 'active' && input.status !== 'revoked') {
+      throw new Error('status must be active or revoked')
+    }
+    return { userId: input.userId, status: input.status }
+  })
+  .handler(async ({ data }) => {
     const target = await db.query.user.findFirst({
       where: eq(user.id, data.userId),
     })
     if (!target) throw new Error('User not found')
-    if (target.email.toLowerCase() === env.ADMIN_OWNER_EMAIL.toLowerCase()) {
-      throw new Error('The owner cannot be revoked')
-    }
+    if (isOwnerEmail(target.email)) throw new Error('The owner cannot be revoked')
 
     await db
       .update(user)

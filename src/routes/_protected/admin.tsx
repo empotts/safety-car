@@ -16,10 +16,7 @@ function AdminPage() {
   const [busyUser, setBusyUser] = useState<string | null>(null)
   const [message, setMessage] = useState('')
 
-  const changeAccess = async (
-    userId: string,
-    status: 'active' | 'revoked',
-  ) => {
+  const changeAccess = async (userId: string, status: 'active' | 'revoked') => {
     setBusyUser(userId)
     setMessage('')
     try {
@@ -37,8 +34,8 @@ function AdminPage() {
     <main className="p-4 max-w-3xl">
       <h1 className="text-2xl font-semibold">User access</h1>
       <p className="mt-1 text-sm opacity-75">
-        New accounts remain pending until you approve them. Revoking a user also
-        deletes their active sessions.
+        New accounts remain pending until you approve them. Revoking a user also deletes
+        their active sessions.
       </p>
       <div className="mt-5 space-y-3">
         {users.map((item) => (
