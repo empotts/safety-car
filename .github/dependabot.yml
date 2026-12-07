@@ -2,6 +2,11 @@ version: 2
 updates:
   - package-ecosystem: 'npm'
     directory: '/'
+    # Alchemy betas can require a newer contract on the shared
+    # alchemy-state-store Worker, so upgrade them by hand across projects.
+    ignore:
+      - dependency-name: 'alchemy'
+      - dependency-name: '@alchemy.run/*'
     schedule:
       interval: 'weekly'
     groups:
